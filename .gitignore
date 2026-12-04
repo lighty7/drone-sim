@@ -1,0 +1,9 @@
+# Rust
+engine/target/
+# Web
+web/node_modules/
+web/dist/
+# Local run outputs / logs
+run/
+*.log
+.DS_Store
