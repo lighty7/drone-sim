@@ -31,8 +31,18 @@ fn try_main() -> Result<(), String> {
             Ok(())
         }
         Some("run") => cmd_run(&args[1..]),
+        Some("projectile") => {
+            let (cfg_path, proj_path) = match (args.get(1), args.get(2)) {
+                (Some(a), Some(b)) => (a, b),
+                _ => return Err("usage: sim projectile <config.json> <projectile.json>".to_string()),
+            };
+            let cfg = fs::read_to_string(cfg_path).map_err(|e| format!("failed to read {cfg_path}: {e}"))?;
+            let proj = fs::read_to_string(proj_path).map_err(|e| format!("failed to read {proj_path}: {e}"))?;
+            println!("{}", sim_core::projectile::run_projectile_json(&cfg, &proj));
+            Ok(())
+        }
         _ => Err(
-            "usage:\n  sim default-config\n  sim run <config.json> --out <dir>".to_string(),
+            "usage:\n  sim default-config\n  sim run <config.json> --out <dir>\n  sim projectile <config.json> <projectile.json>".to_string(),
         ),
     }
 }

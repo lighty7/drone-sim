@@ -267,3 +267,118 @@ fn expression_slots_do_not_share_variables() {
     cfg.expressions.drag_v = "h * v".to_string();
     assert!(run_simulation(&cfg).is_err(), "drag_v must not see rho_h's variable h");
 }
+
+// ---------------- v2 additions ----------------
+
+use sim_core::config::{Obstacle, TerrainFeature};
+use sim_core::projectile::{run_projectile, ProjectileConfig};
+
+fn flat_world() -> SimConfig {
+    let mut cfg = SimConfig::default();
+    cfg.world.terrain_max_height_m = 0.0;
+    cfg.environment.wind.wind_vec = [0.0, 0.0, 0.0];
+    cfg
+}
+
+fn vacuum_proj() -> ProjectileConfig {
+    ProjectileConfig {
+        origin: [0.0, 0.0, 0.0],
+        drag_cd: 0.0,
+        speed_mps: 50.0,
+        elevation_deg: 40.0,
+        ..ProjectileConfig::default()
+    }
+}
+
+#[test]
+fn projectile_vacuum_range_matches_analytical() {
+    let cfg = flat_world();
+    let p = vacuum_proj();
+    let res = run_projectile(&cfg, &p).unwrap();
+    let g = cfg.environment.gravity.g0;
+    let expected = p.speed_mps.powi(2) * (2.0 * p.elevation_deg.to_radians()).sin() / g;
+    assert_eq!(res.hit, "ground");
+    assert!((res.summary.range_m - expected).abs() / expected < 0.005, "{} vs {expected}", res.summary.range_m);
+}
+
+#[test]
+fn projectile_drag_shortens_range() {
+    let cfg = flat_world();
+    let vac = run_projectile(&cfg, &vacuum_proj()).unwrap();
+    let drag = run_projectile(&cfg, &ProjectileConfig { drag_cd: 0.47, ..vacuum_proj() }).unwrap();
+    assert!(drag.summary.range_m < vac.summary.range_m * 0.98);
+}
+
+#[test]
+fn trebuchet_speed_monotonic_in_counterweight() {
+    let cfg = flat_world();
+    let mut last = 0.0;
+    for cw in [50.0, 100.0, 200.0, 400.0, 800.0, 1600.0] {
+        let mut p = vacuum_proj();
+        p.trebuchet.enabled = true;
+        p.trebuchet.counterweight_kg = cw;
+        let r = run_projectile(&cfg, &p).unwrap();
+        assert!(r.summary.launch_speed_mps > last, "cw {cw}");
+        last = r.summary.launch_speed_mps;
+    }
+}
+
+#[test]
+fn projectile_hits_obstacle() {
+    let mut cfg = flat_world();
+    cfg.world.obstacles.push(Obstacle { kind: "building".into(), x: 60.0, y: 0.0, half_x: 5.0, half_y: 20.0, height: 100.0, ..Default::default() });
+    let r = run_projectile(&cfg, &ProjectileConfig { elevation_deg: 30.0, ..vacuum_proj() }).unwrap();
+    assert_eq!(r.hit, "obstacle");
+}
+
+fn tree_mission(avoidance: &str) -> SimConfig {
+    let mut cfg = flat_world();
+    cfg.world.obstacles.push(Obstacle { kind: "tree".into(), x: 200.0, y: 150.0, radius: 6.0, height: 40.0, ..Default::default() });
+    cfg.mission.avoidance = avoidance.to_string();
+    cfg
+}
+
+#[test]
+fn drone_crashes_into_tree_without_avoidance() {
+    let res = run_simulation(&tree_mission("none")).unwrap();
+    assert!(res.summary.crashed);
+    assert!(res.summary.obstacle_hits >= 1);
+    assert!(!res.summary.delivered);
+}
+
+#[test]
+fn drone_avoids_tree_over() {
+    let res = run_simulation(&tree_mission("over")).unwrap();
+    assert!(!res.summary.crashed, "crashed");
+    assert!(res.summary.delivered);
+}
+
+#[test]
+fn drone_avoids_tree_around() {
+    let res = run_simulation(&tree_mission("around")).unwrap();
+    assert!(!res.summary.crashed, "crashed");
+    assert!(res.summary.delivered);
+    let base = run_simulation(&flat_world()).unwrap();
+    assert!(res.summary.distance_m > base.summary.distance_m);
+}
+
+#[test]
+fn terrain_feature_raises_height_at_center() {
+    let mut cfg = SimConfig::default();
+    let before = Terrain::from_config(&cfg.world).height_at(100.0, -50.0);
+    cfg.world.terrain.features.push(TerrainFeature { kind: "hill".into(), x: 100.0, y: -50.0, radius: 40.0, height: 25.0 });
+    cfg.world.terrain.features.push(TerrainFeature { kind: "pit".into(), x: -200.0, y: 0.0, radius: 30.0, height: 8.0 });
+    let t = Terrain::from_config(&cfg.world);
+    assert!((t.height_at(100.0, -50.0) - before - 25.0).abs() < 1e-9);
+    assert!(t.height_at(-200.0, 0.0) < Terrain::from_config(&SimConfig::default().world).height_at(-200.0, 0.0) - 7.9);
+}
+
+#[test]
+fn forest_is_deterministic() {
+    let mut cfg = SimConfig::default();
+    cfg.world.forest.enabled = true;
+    let a = sim_core::obstacles::effective_obstacles(&cfg.world);
+    let b = sim_core::obstacles::effective_obstacles(&cfg.world);
+    assert_eq!(a.len(), 60);
+    assert_eq!(a[5].x, b[5].x);
+}

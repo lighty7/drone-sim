@@ -7,9 +7,24 @@
 export function default_config(): string;
 
 /**
+ * Default projectile configuration as pretty JSON.
+ */
+export function default_projectile_config(): string;
+
+/**
+ * All effective obstacles (explicit + forest) as a JSON array, for rendering.
+ */
+export function obstacles_list(config_json: string): string;
+
+/**
  * Runs the simulation from `config_json` and returns JSON `{ ok, error, summary, csv }`.
  */
 export function run(config_json: string): string;
+
+/**
+ * Runs a projectile flight; returns JSON `{ok,error,summary,hit,points}`.
+ */
+export function run_projectile(config_json: string, projectile_json: string): string;
 
 /**
  * Samples the terrain heightmap on an n x n grid centered on the origin (for rendering).
@@ -22,7 +37,10 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly default_config: () => [number, number];
+    readonly default_projectile_config: () => [number, number];
+    readonly obstacles_list: (a: number, b: number) => [number, number];
     readonly run: (a: number, b: number) => [number, number];
+    readonly run_projectile: (a: number, b: number, c: number, d: number) => [number, number];
     readonly terrain_grid: (a: number, b: number, c: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

@@ -7,6 +7,8 @@ use crate::config::SimConfig;
 use crate::controller::CascadedController;
 use crate::env::{density_at, gravity_at, WindState};
 use crate::expr::CompiledExpressions;
+use crate::obstacles::ObstacleSet;
+use crate::planner::build_plan;
 use crate::physics::{evaluate_outputs, step_physics, SimState, StepOutputs};
 use crate::terrain::Terrain;
 
@@ -20,6 +22,10 @@ pub struct SimSummary {
     pub battery_end_pct: f64,
     pub max_speed_mps: f64,
     pub delivered: bool,
+    #[serde(default)]
+    pub crashed: bool,
+    #[serde(default)]
+    pub obstacle_hits: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -28,6 +34,8 @@ pub struct SimResult {
     pub csv: String,
     pub final_pos: [f64; 3],
 }
+
+const DRONE_RADIUS_M: f64 = 0.3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MissionPhase {
@@ -55,6 +63,7 @@ pub fn run_simulation(cfg: &SimConfig) -> Result<SimResult, String> {
     cfg.validate()?;
     let mut exprs = CompiledExpressions::compile(&cfg.expressions)?;
     let terrain = Terrain::from_config(&cfg.world);
+    let obstacles = ObstacleSet::new(&cfg.world, &terrain);
     let mut wind_state = WindState::new(&cfg.environment.wind, cfg.sim.seed);
     let mut controller = CascadedController::new();
 
@@ -62,6 +71,11 @@ pub fn run_simulation(cfg: &SimConfig) -> Result<SimResult, String> {
     let start_y = cfg.mission.start_xy[1];
     let start_ground_z = terrain.height_at(start_x, start_y);
     let mut state = SimState::at_ground(start_x, start_y, start_ground_z, cfg.drone.rotor.omega_min);
+
+    let takeoff_z = start_ground_z + cfg.mission.takeoff_alt_agl.max(1.0);
+    let plan = build_plan(cfg, &terrain, &obstacles, takeoff_z)?;
+    let mut crashed = false;
+    let mut obstacle_hits = 0u32;
 
     let dt = cfg.sim.dt;
     let max_steps = (cfg.sim.max_duration_s / dt).ceil() as usize;
@@ -111,7 +125,7 @@ pub fn run_simulation(cfg: &SimConfig) -> Result<SimResult, String> {
                 let target_z = start_ground_z + cfg.mission.takeoff_alt_agl.max(1.0);
                 let target = DVec3::new(start_x, start_y, target_z);
                 if (state.pos.z - target_z).abs() < 0.6 && state.vel.z.abs() < 0.6 {
-                    if cfg.mission.waypoints.is_empty() {
+                    if plan.is_empty() {
                         hover_elapsed = 0.0;
                         phase = MissionPhase::HoverBeforeLand;
                     } else {
@@ -121,15 +135,14 @@ pub fn run_simulation(cfg: &SimConfig) -> Result<SimResult, String> {
                 (target, DVec3::ZERO)
             }
             MissionPhase::Cruise(idx) => {
-                let wp = cfg.mission.waypoints[idx];
-                let wp_ground_z = terrain.height_at(wp[0], wp[1]);
-                let cruise_z = (wp_ground_z + wp[2]).max(terrain_z + 5.0);
-                let target = DVec3::new(wp[0], wp[1], cruise_z);
-                let horiz_dist = ((state.pos.x - wp[0]).powi(2) + (state.pos.y - wp[1]).powi(2)).sqrt();
+                let wp = plan[idx];
+                let cruise_z = wp.z.max(terrain_z + 5.0);
+                let target = DVec3::new(wp.x, wp.y, cruise_z);
+                let horiz_dist = ((state.pos.x - wp.x).powi(2) + (state.pos.y - wp.y).powi(2)).sqrt();
                 if horiz_dist <= cfg.mission.waypoint_radius_m.max(0.5)
-                    && (state.pos.z - (wp_ground_z + wp[2])).abs() <= 2.0
+                    && (state.pos.z - wp.z).abs() <= 2.0
                 {
-                    if idx + 1 < cfg.mission.waypoints.len() {
+                    if idx + 1 < plan.len() {
                         phase = MissionPhase::Cruise(idx + 1);
                     } else {
                         hover_elapsed = 0.0;
@@ -190,6 +203,17 @@ pub fn run_simulation(cfg: &SimConfig) -> Result<SimResult, String> {
         let wind = wind_state.sample(&cfg.environment.wind, state.pos.z, terrain_z, airspeed, dt);
         last_outputs = step_physics(&mut state, motor_cmd, wind, &terrain, cfg, &mut exprs, dt);
 
+        if !obstacles.is_empty() {
+            let n = obstacles.hits(state.pos.x, state.pos.y, state.pos.z, DRONE_RADIUS_M);
+            if n > 0 {
+                crashed = true;
+                obstacle_hits = n as u32;
+                append_csv_row(&mut csv, &state, &last_outputs);
+                last_logged_t = state.t;
+                break;
+            }
+        }
+
         distance_m += (state.pos - prev_pos).length();
         prev_pos = state.pos;
         max_speed_mps = max_speed_mps.max(state.vel.length());
@@ -229,7 +253,9 @@ pub fn run_simulation(cfg: &SimConfig) -> Result<SimResult, String> {
         energy_wh: state.energy_used_wh,
         battery_end_pct: last_outputs.battery_pct,
         max_speed_mps,
-        delivered: phase == MissionPhase::Done,
+        delivered: phase == MissionPhase::Done && !crashed,
+        crashed,
+        obstacle_hits,
     };
 
     Ok(SimResult {

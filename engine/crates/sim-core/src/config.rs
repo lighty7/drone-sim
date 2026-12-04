@@ -23,6 +23,88 @@ pub struct WorldConfig {
     pub terrain_octaves: u32,
     pub restitution: f64,
     pub ground_friction: f64,
+    pub terrain: TerrainConfig,
+    pub obstacles: Vec<Obstacle>,
+    pub forest: ForestConfig,
+}
+
+/// Editable terrain features layered on top of the noise heightmap.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct TerrainConfig {
+    pub features: Vec<TerrainFeature>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerrainFeature {
+    /// "hill" | "pit" | "flat"
+    pub kind: String,
+    pub x: f64,
+    pub y: f64,
+    pub radius: f64,
+    /// hill: added height; pit: depth (subtracted); flat: absolute pad height (Z).
+    pub height: f64,
+}
+
+impl Default for TerrainFeature {
+    fn default() -> Self {
+        Self { kind: "hill".to_string(), x: 0.0, y: 0.0, radius: 50.0, height: 10.0 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Obstacle {
+    /// "tree" | "building" | "box" | "cylinder"
+    pub kind: String,
+    pub x: f64,
+    pub y: f64,
+    /// Footprint radius for tree/cylinder.
+    pub radius: f64,
+    /// Height above the terrain at (x, y).
+    pub height: f64,
+    /// Footprint half extents for building/box.
+    pub half_x: f64,
+    pub half_y: f64,
+}
+
+impl Default for Obstacle {
+    fn default() -> Self {
+        Self { kind: "tree".to_string(), x: 0.0, y: 0.0, radius: 1.0, height: 10.0, half_x: 0.0, half_y: 0.0 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ForestConfig {
+    pub enabled: bool,
+    pub count: u32,
+    pub seed: u64,
+    pub min_height: f64,
+    pub max_height: f64,
+    pub radius_min: f64,
+    pub radius_max: f64,
+    pub center_x: f64,
+    pub center_y: f64,
+    pub extent: f64,
+}
+
+impl Default for ForestConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            count: 60,
+            seed: 7,
+            min_height: 6.0,
+            max_height: 14.0,
+            radius_min: 1.5,
+            radius_max: 3.0,
+            center_x: 0.0,
+            center_y: 0.0,
+            extent: 400.0,
+        }
+    }
 }
 
 impl Default for WorldConfig {
@@ -35,6 +117,9 @@ impl Default for WorldConfig {
             terrain_octaves: 4,
             restitution: 0.0,
             ground_friction: 0.85,
+            terrain: TerrainConfig::default(),
+            obstacles: Vec::new(),
+            forest: ForestConfig::default(),
         }
     }
 }
@@ -369,6 +454,9 @@ pub struct MissionConfig {
     pub hover_time_s: f64,
     pub landing_speed_mps: f64,
     pub yaw_deg: f64,
+    /// "over" | "around" | "none"
+    pub avoidance: String,
+    pub clearance_m: f64,
 }
 
 impl Default for MissionConfig {
@@ -381,6 +469,8 @@ impl Default for MissionConfig {
             hover_time_s: 2.0,
             landing_speed_mps: 1.2,
             yaw_deg: 0.0,
+            avoidance: "over".to_string(),
+            clearance_m: 5.0,
         }
     }
 }
@@ -426,6 +516,7 @@ pub const MODEL_SELECTORS: &[(&str, &[&str])] = &[
     ("drone.motor.model", &["lag", "electrical"]),
     ("drone.battery.model", &["wh", "r_int", "sag"]),
     ("sim.integrator", &["semi_implicit_euler", "rk4"]),
+    ("mission.avoidance", &["over", "around", "none"]),
 ];
 
 impl SimConfig {
@@ -437,6 +528,7 @@ impl SimConfig {
             "drone.motor.model" => &self.drone.motor.model,
             "drone.battery.model" => &self.drone.battery.model,
             "sim.integrator" => &self.sim.integrator,
+            "mission.avoidance" => &self.mission.avoidance,
             _ => "",
         }
     }
@@ -449,6 +541,22 @@ impl SimConfig {
                 return Err(format!(
                     "{path} = \"{v}\" is not a known model; valid options: {}",
                     options.join(", ")
+                ));
+            }
+        }
+        for f in &self.world.terrain.features {
+            if !["hill", "pit", "flat"].contains(&f.kind.as_str()) {
+                return Err(format!(
+                    "world.terrain.features kind = \"{}\" is not valid; valid options: hill, pit, flat",
+                    f.kind
+                ));
+            }
+        }
+        for o in &self.world.obstacles {
+            if !["tree", "building", "box", "cylinder"].contains(&o.kind.as_str()) {
+                return Err(format!(
+                    "world.obstacles kind = \"{}\" is not valid; valid options: tree, building, box, cylinder",
+                    o.kind
                 ));
             }
         }

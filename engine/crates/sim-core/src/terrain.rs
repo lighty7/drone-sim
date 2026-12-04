@@ -1,4 +1,4 @@
-use crate::config::WorldConfig;
+use crate::config::{TerrainFeature, WorldConfig};
 
 /// Deterministic seeded-noise heightmap terrain.
 #[derive(Debug, Clone)]
@@ -7,6 +7,7 @@ pub struct Terrain {
     max_height_m: f64,
     frequency: f64,
     octaves: u32,
+    features: Vec<TerrainFeature>,
 }
 
 impl Terrain {
@@ -16,11 +17,35 @@ impl Terrain {
             max_height_m: cfg.terrain_max_height_m,
             frequency: cfg.terrain_frequency,
             octaves: cfg.terrain_octaves.max(1),
+            features: cfg.terrain.features.clone(),
         }
     }
 
     /// Evaluates terrain height Z (meters) at world (x, y).
     pub fn height_at(&self, x: f64, y: f64) -> f64 {
+        let mut h = self.noise_height(x, y);
+        for f in &self.features {
+            let r = f.radius.max(1e-6);
+            let d = ((x - f.x).powi(2) + (y - f.y).powi(2)).sqrt();
+            if d >= r {
+                continue;
+            }
+            let u = d / r;
+            match f.kind.as_str() {
+                "hill" => h += f.height * 0.5 * (1.0 + (std::f64::consts::PI * u).cos()),
+                "pit" => h -= f.height.abs() * 0.5 * (1.0 + (std::f64::consts::PI * u).cos()),
+                // Level pad at absolute height, full inside 0.6 r, smooth blend to the terrain at r.
+                "flat" => {
+                    let w = 1.0 - smoothstep(((u - 0.6) / 0.4).clamp(0.0, 1.0));
+                    h += (f.height - h) * w;
+                }
+                _ => {}
+            }
+        }
+        h
+    }
+
+    fn noise_height(&self, x: f64, y: f64) -> f64 {
         if self.max_height_m <= 0.0 || self.frequency <= 0.0 {
             return 0.0;
         }

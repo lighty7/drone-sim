@@ -80,3 +80,24 @@ pub fn terrain_grid(config_json: &str, n: usize) -> String {
     }
     serde_json::to_string(&TerrainGrid { size_m: size, n, heights }).unwrap_or_default()
 }
+
+/// All effective obstacles (explicit + forest) as a JSON array, for rendering.
+#[wasm_bindgen]
+pub fn obstacles_list(config_json: &str) -> String {
+    match serde_json::from_str::<SimConfig>(config_json) {
+        Ok(c) => serde_json::to_string(&sim_core::obstacles::effective_obstacles(&c.world)).unwrap_or_else(|_| "[]".to_string()),
+        Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
+    }
+}
+
+/// Default projectile configuration as pretty JSON.
+#[wasm_bindgen]
+pub fn default_projectile_config() -> String {
+    serde_json::to_string_pretty(&sim_core::projectile::ProjectileConfig::default()).unwrap_or_else(|_| "{}".to_string())
+}
+
+/// Runs a projectile flight; returns JSON `{ok,error,summary,hit,points}`.
+#[wasm_bindgen]
+pub fn run_projectile(config_json: &str, projectile_json: &str) -> String {
+    sim_core::projectile::run_projectile_json(config_json, projectile_json)
+}
