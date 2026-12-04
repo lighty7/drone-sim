@@ -98,6 +98,19 @@ export function MetricsModal() {
       };
     })(),
     {
+      label: 'Obstacle Hits',
+      aVal: String(a.obstacle_hits),
+      bVal: String(b.obstacle_hits),
+      deltaStr: fmtDelta(a.obstacle_hits, b.obstacle_hits, 0, '').str,
+      deltaClass: fmtDelta(a.obstacle_hits, b.obstacle_hits, 0, '').cls,
+    },
+    {
+      label: 'Crashed',
+      aVal: a.crashed ? 'YES' : 'NO',
+      bVal: b.crashed ? 'YES' : 'NO',
+      deltaStr: a.crashed === b.crashed ? 'SAME' : 'DIFF',
+    },
+    {
       label: 'Delivered',
       aVal: a.delivered ? 'YES' : 'NO',
       bVal: b.delivered ? 'YES' : 'NO',

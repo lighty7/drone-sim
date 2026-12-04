@@ -108,6 +108,10 @@ function NumberLeafInput({ value, onCommit }: NumberInputProps) {
   );
 }
 
+const SELECT_OPTIONS: Record<string, string[]> = {
+  'mission.avoidance': ['over', 'around', 'none'],
+};
+
 interface LeafRowProps {
   label: string;
   path: string[];
@@ -120,6 +124,8 @@ interface LeafRowProps {
 function LeafRow({ label, path, currentVal, defaultVal, onUpdate, onReset }: LeafRowProps) {
   const effectiveVal = currentVal !== undefined ? currentVal : defaultVal;
   const isDirty = !valuesEqual(effectiveVal, defaultVal);
+  const pathKey = path.join('.');
+  const selectOptions = SELECT_OPTIONS[pathKey];
   const isExpression = path[0] === 'expressions' && typeof defaultVal === 'string';
 
   if (isExpression) {
@@ -165,6 +171,18 @@ function LeafRow({ label, path, currentVal, defaultVal, onUpdate, onReset }: Lea
             onChange={(e) => onUpdate(path, e.target.checked)}
           />
         </div>
+      ) : selectOptions ? (
+        <select
+          className="param-input"
+          value={typeof effectiveVal === 'string' ? effectiveVal : String(defaultVal)}
+          onChange={(e) => onUpdate(path, e.target.value)}
+        >
+          {selectOptions.map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
       ) : typeof defaultVal === 'number' ? (
         <NumberLeafInput
           value={typeof effectiveVal === 'number' ? effectiveVal : defaultVal}

@@ -48,6 +48,8 @@ export function computeMetricsFromRows(
       max_thrust_n: 0,
       min_battery_pct: 0,
       sample_count: 0,
+      crashed: summary?.crashed ?? false,
+      obstacle_hits: summary?.obstacle_hits ?? 0,
     };
   }
 
@@ -89,6 +91,8 @@ export function computeMetricsFromRows(
     max_thrust_n: Number(maxThrust.toFixed(2)),
     min_battery_pct: Number((Number.isFinite(minBattPct) ? minBattPct : 0).toFixed(2)),
     sample_count: rows.length,
+    crashed: summary?.crashed ?? false,
+    obstacle_hits: summary?.obstacle_hits ?? 0,
   };
 }
 

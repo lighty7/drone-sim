@@ -24,7 +24,7 @@ pub fn build_plan(cfg: &SimConfig, terrain: &Terrain, obs: &ObstacleSet, takeoff
     let mut plan = Vec::new();
     let mut prev = PlanPt { x: m.start_xy[0], y: m.start_xy[1], z: takeoff_z };
     let clearance = m.clearance_m.max(0.0);
-    for (k, wp) in m.waypoints.iter().enumerate() {
+    for wp in &m.waypoints {
         let base_z = terrain.height_at(wp[0], wp[1]) + wp[2];
         let target = PlanPt { x: wp[0], y: wp[1], z: base_z };
         if obs.is_empty() {
@@ -33,27 +33,24 @@ pub fn build_plan(cfg: &SimConfig, terrain: &Terrain, obs: &ObstacleSet, takeoff
             continue;
         }
         match m.avoidance.as_str() {
-            "over" => {
-                let mut z = base_z;
-                for i in 0..obs.items.len() {
-                    if segment_min_dist(&obs.items[i], &prev, &target) <= clearance + DRONE_MARGIN_M {
-                        z = z.max(obs.top(i) + clearance);
-                    }
-                }
-                if z > prev.z + 2.0 {
-                    // Climb in place first so the drone is above the obstacles before moving.
-                    plan.push(PlanPt { x: prev.x, y: prev.y, z });
-                }
-                let t = PlanPt { x: target.x, y: target.y, z };
-                plan.push(t);
-                prev = t;
-            }
+            "over" => prev = over_leg(obs, prev, target, clearance, &mut plan),
             "around" => {
+                // Climb in place first so obstacles below cruise altitude are not clipped on a
+                // climbing diagonal (the grid only treats obstacles reaching cruise Z as blockers).
+                if target.z > prev.z + 2.0 {
+                    prev = PlanPt { z: target.z, ..prev };
+                    plan.push(prev);
+                }
                 let inflate = clearance + DRONE_MARGIN_M + 0.5 * m.waypoint_radius_m.max(0.5);
-                let pts = astar_leg(cfg, obs, &prev, &target, inflate)
-                    .ok_or_else(|| format!("mission.avoidance = \"around\": no path found for leg {k}"))?;
-                plan.extend(pts);
-                prev = target;
+                match astar_leg(cfg, obs, &prev, &target, inflate) {
+                    Some(pts) => {
+                        plan.extend(pts);
+                        prev = target;
+                    }
+                    // No horizontal route at cruise altitude (e.g. start/goal enclosed by a
+                    // dense forest): fall back to flying over this leg.
+                    None => prev = over_leg(obs, prev, target, clearance, &mut plan),
+                }
             }
             _ => {
                 plan.push(target);
@@ -62,6 +59,24 @@ pub fn build_plan(cfg: &SimConfig, terrain: &Terrain, obs: &ObstacleSet, takeoff
         }
     }
     Ok(plan)
+}
+
+/// "over" leg: raise the leg's Z to clear every obstacle whose footprint is within
+/// `clearance` (+ margin) of the leg, climbing in place first; returns the leg end point.
+fn over_leg(obs: &ObstacleSet, prev: PlanPt, target: PlanPt, clearance: f64, plan: &mut Vec<PlanPt>) -> PlanPt {
+    let mut z = target.z;
+    for i in 0..obs.items.len() {
+        if segment_min_dist(&obs.items[i], &prev, &target) <= clearance + DRONE_MARGIN_M {
+            z = z.max(obs.top(i) + clearance);
+        }
+    }
+    if z > prev.z + 2.0 {
+        // Climb in place first so the drone is above the obstacles before moving.
+        plan.push(PlanPt { x: prev.x, y: prev.y, z });
+    }
+    let t = PlanPt { x: target.x, y: target.y, z };
+    plan.push(t);
+    t
 }
 
 fn segment_min_dist(o: &crate::config::Obstacle, a: &PlanPt, b: &PlanPt) -> f64 {

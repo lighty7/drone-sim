@@ -1,4 +1,11 @@
-import type { EngineMode, EngineRunResponse, JsonObject } from './types';
+import type {
+  EngineMode,
+  EngineRunResponse,
+  JsonObject,
+  ObstacleItem,
+  ProjectileConfig,
+  ProjectileRunResponse,
+} from './types';
 
 interface WorkerReply {
   id: number;
@@ -84,4 +91,33 @@ export async function fetchTerrainGrid(config: JsonObject, n = 129): Promise<Ter
   const parsed = JSON.parse(res.payload) as Partial<TerrainGrid> & { error?: string };
   if (parsed.error || !parsed.n || !parsed.heights || parsed.heights.length === 0) return null;
   return parsed as TerrainGrid;
+}
+
+export async function fetchObstaclesList(config: JsonObject): Promise<ObstacleItem[]> {
+  const res = await callWorker({ type: 'obstacles', configJson: JSON.stringify(config) });
+  const parsed = JSON.parse(res.payload) as unknown;
+  if (!Array.isArray(parsed)) return [];
+  return parsed as ObstacleItem[];
+}
+
+export async function fetchDefaultProjectileConfig(): Promise<{
+  mode: 'wasm' | 'mock';
+  config: ProjectileConfig;
+}> {
+  const res = await callWorker({ type: 'default_projectile_config' });
+  const parsed = JSON.parse(res.payload) as ProjectileConfig;
+  return { mode: res.mode, config: parsed };
+}
+
+export async function executeProjectile(
+  config: JsonObject,
+  projectile: ProjectileConfig,
+): Promise<{ mode: 'wasm' | 'mock'; response: ProjectileRunResponse }> {
+  const res = await callWorker({
+    type: 'run_projectile',
+    configJson: JSON.stringify(config),
+    projectileJson: JSON.stringify(projectile),
+  });
+  const parsed = JSON.parse(res.payload) as ProjectileRunResponse;
+  return { mode: res.mode, response: parsed };
 }

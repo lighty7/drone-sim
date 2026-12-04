@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { MetricsModal } from './components/MetricsModal';
 import { ParamPanel } from './components/ParamPanel';
+import { ProjectileDock } from './components/ProjectileDock';
+import { ProjectilePanel } from './components/ProjectilePanel';
 import { TimelinePlots } from './components/TimelinePlots';
 import { TopBar } from './components/TopBar';
 import { Viewport3D } from './components/Viewport3D';
@@ -8,6 +10,7 @@ import { useSimStore } from './store';
 
 export function App() {
   const bootstrap = useSimStore((s) => s.bootstrap);
+  const activeTab = useSimStore((s) => s.activeTab);
   const runError = useSimStore((s) => s.runError);
   const validationErrors = useSimStore((s) => s.validationErrors);
   const clearErrors = useSimStore((s) => s.clearErrors);
@@ -18,6 +21,12 @@ export function App() {
   const runB = useSimStore((s) => s.runB);
   const setCurrentTime = useSimStore((s) => s.setCurrentTime);
   const setIsPlaying = useSimStore((s) => s.setIsPlaying);
+
+  const isPlayingShot = useSimStore((s) => s.isPlayingShot);
+  const shots = useSimStore((s) => s.shots);
+  const activeShotId = useSimStore((s) => s.activeShotId);
+  const setShotTime = useSimStore((s) => s.setShotTime);
+  const setIsPlayingShot = useSimStore((s) => s.setIsPlayingShot);
 
   useEffect(() => {
     void bootstrap();
@@ -53,6 +62,34 @@ export function App() {
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, playbackSpeed, runA, runB, setCurrentTime, setIsPlaying]);
 
+  useEffect(() => {
+    if (activeTab !== 'projectile' || !isPlayingShot) return;
+    const activeShot = shots.find((sh) => sh.id === activeShotId) ?? shots[shots.length - 1] ?? null;
+    if (!activeShot || activeShot.points.length === 0) return;
+
+    const tMax = activeShot.summary.flight_time_s;
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const step = (now: number) => {
+      const dtReal = Math.min(0.1, (now - lastTs) / 1000);
+      lastTs = now;
+
+      const cur = useSimStore.getState().shotTime;
+      const next = cur + dtReal;
+      if (next >= tMax) {
+        setShotTime(tMax);
+        setIsPlayingShot(false);
+        return;
+      }
+      setShotTime(next);
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [activeTab, isPlayingShot, shots, activeShotId, setShotTime, setIsPlayingShot]);
+
   return (
     <div className="app-shell">
       <TopBar />
@@ -79,13 +116,13 @@ export function App() {
       )}
 
       <main className="workspace-main">
-        <ParamPanel />
+        {activeTab === 'sim' ? <ParamPanel /> : <ProjectilePanel />}
         <div className="center-column">
           <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex' }}>
             <Viewport3D />
-            <MetricsModal />
+            {activeTab === 'sim' && <MetricsModal />}
           </div>
-          <TimelinePlots />
+          {activeTab === 'sim' ? <TimelinePlots /> : <ProjectileDock />}
         </div>
       </main>
     </div>

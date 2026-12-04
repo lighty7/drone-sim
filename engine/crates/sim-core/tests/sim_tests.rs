@@ -382,3 +382,36 @@ fn forest_is_deterministic() {
     assert_eq!(a.len(), 60);
     assert_eq!(a[5].x, b[5].x);
 }
+
+#[test]
+fn projectile_drag_follows_relative_wind() {
+    let mut cfg = flat_world();
+    let p = ProjectileConfig { origin: [0.0, 0.0, 0.0], speed_mps: 50.0, elevation_deg: 40.0, ..ProjectileConfig::default() };
+    let still = run_projectile(&cfg, &p).unwrap().summary;
+    cfg.environment.wind.wind_vec = [10.0, 0.0, 0.0];
+    let tail = run_projectile(&cfg, &p).unwrap().summary;
+    cfg.environment.wind.wind_vec = [-10.0, 0.0, 0.0];
+    let head = run_projectile(&cfg, &p).unwrap().summary;
+    cfg.environment.wind.wind_vec = [0.0, 10.0, 0.0];
+    let cross = run_projectile(&cfg, &p).unwrap().summary;
+    assert!(tail.range_m > still.range_m && head.range_m < still.range_m);
+    assert!(cross.landing[1] > 1.0, "crosswind pushes downwind");
+}
+
+fn dense_forest(avoidance: &str) -> SimConfig {
+    let mut cfg = SimConfig::default();
+    let f = &mut cfg.world.forest;
+    (f.enabled, f.count, f.extent, f.min_height, f.max_height) = (true, 80, 120.0, 15.0, 40.0);
+    cfg.mission.takeoff_alt_agl = 10.0;
+    cfg.mission.avoidance = avoidance.to_string();
+    cfg
+}
+
+#[test]
+fn dense_forest_around_start_over_and_around_fallback() {
+    assert!(run_simulation(&dense_forest("none")).unwrap().summary.crashed);
+    for av in ["over", "around"] {
+        let r = run_simulation(&dense_forest(av)).unwrap().summary;
+        assert!(!r.crashed && r.delivered, "{av}: {r:?}");
+    }
+}

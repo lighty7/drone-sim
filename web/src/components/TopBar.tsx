@@ -16,11 +16,15 @@ function downloadTextFile(filename: string, content: string, mime: string): void
 
 export function TopBar() {
   const engineMode = useSimStore((s) => s.engineMode);
+  const activeTab = useSimStore((s) => s.activeTab);
+  const setActiveTab = useSimStore((s) => s.setActiveTab);
   const config = useSimStore((s) => s.config);
   const isRunning = useSimStore((s) => s.isRunning);
   const runA = useSimStore((s) => s.runA);
   const runB = useSimStore((s) => s.runB);
   const showComparePanel = useSimStore((s) => s.showComparePanel);
+  const shots = useSimStore((s) => s.shots);
+  const activeShotId = useSimStore((s) => s.activeShotId);
 
   const importConfigJson = useSimStore((s) => s.importConfigJson);
   const runSimulation = useSimStore((s) => s.runSimulation);
@@ -60,6 +64,7 @@ export function TopBar() {
   };
 
   const m = runA?.metrics;
+  const activeShot = shots.find((sh) => sh.id === activeShotId) ?? shots[shots.length - 1] ?? null;
 
   return (
     <header className="topbar">
@@ -81,7 +86,28 @@ export function TopBar() {
           {engineMode}
         </span>
 
-        {m && (
+        <div className="tab-group" role="tablist" aria-label="Workspace mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'sim'}
+            className={`tab-btn ${activeTab === 'sim' ? 'active' : ''}`}
+            onClick={() => setActiveTab('sim')}
+          >
+            Sim View
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'projectile'}
+            className={`tab-btn ${activeTab === 'projectile' ? 'active' : ''}`}
+            onClick={() => setActiveTab('projectile')}
+          >
+            Projectile
+          </button>
+        </div>
+
+        {activeTab === 'sim' && m && (
           <div className="summary-strip">
             <span className="summary-item">
               T: <strong>{m.duration_s.toFixed(1)}s</strong>
@@ -95,8 +121,31 @@ export function TopBar() {
             <span className="summary-item">
               BATT: <strong>{m.battery_end_pct.toFixed(1)}%</strong>
             </span>
-            <span className={`status-pill ${m.delivered ? 'ok' : 'warn'}`}>
-              {m.delivered ? 'DELIVERED' : 'INCOMPLETE'}
+            <span className="summary-item">
+              HITS: <strong>{m.obstacle_hits}</strong>
+            </span>
+            <span className={`status-pill ${m.crashed ? 'danger' : m.delivered ? 'ok' : 'warn'}`}>
+              {m.crashed ? 'CRASHED' : m.delivered ? 'DELIVERED' : 'INCOMPLETE'}
+            </span>
+          </div>
+        )}
+
+        {activeTab === 'projectile' && activeShot && (
+          <div className="summary-strip">
+            <span className="summary-item">
+              SHOT #{activeShot.index}
+            </span>
+            <span className="summary-item">
+              RNG: <strong>{activeShot.summary.range_m.toFixed(1)}m</strong>
+            </span>
+            <span className="summary-item">
+              TOF: <strong>{activeShot.summary.flight_time_s.toFixed(2)}s</strong>
+            </span>
+            <span className="summary-item">
+              MAX Z: <strong>{activeShot.summary.max_height_m.toFixed(1)}m</strong>
+            </span>
+            <span className={`status-pill ${activeShot.hit === 'ground' ? 'ok' : activeShot.hit === 'obstacle' ? 'warn' : 'danger'}`}>
+              {activeShot.hit.toUpperCase()}
             </span>
           </div>
         )}
@@ -137,49 +186,53 @@ export function TopBar() {
           Export JSON
         </button>
 
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={!config || isRunning}
-          onClick={() => void runSimulation()}
-        >
-          {isRunning ? 'Running...' : 'Run'}
-        </button>
-
-        <button type="button" className="btn" disabled={!runA} onClick={handleDownloadCsv}>
-          Download CSV
-        </button>
-
-        <div className="divider-v" />
-
-        <button type="button" className="btn" onClick={() => csvAInputRef.current?.click()}>
-          Load A CSV
-        </button>
-        <button type="button" className="btn" onClick={() => csvBInputRef.current?.click()}>
-          Load B CSV
-        </button>
-        <button
-          type="button"
-          className="btn"
-          disabled={!runA}
-          onClick={pinRunAToB}
-          title="Snapshot current Run A as Baseline Run B for comparison"
-        >
-          Pin A to B
-        </button>
-
-        {runB && (
+        {activeTab === 'sim' && (
           <>
             <button
               type="button"
-              className={`btn ${showComparePanel ? 'btn-amber' : ''}`}
-              onClick={() => setShowComparePanel(!showComparePanel)}
+              className="btn btn-primary"
+              disabled={!config || isRunning}
+              onClick={() => void runSimulation()}
             >
-              A/B Metrics
+              {isRunning ? 'Running...' : 'Run'}
             </button>
-            <button type="button" className="btn" onClick={clearRunB}>
-              Clear B
+
+            <button type="button" className="btn" disabled={!runA} onClick={handleDownloadCsv}>
+              Download CSV
             </button>
+
+            <div className="divider-v" />
+
+            <button type="button" className="btn" onClick={() => csvAInputRef.current?.click()}>
+              Load A CSV
+            </button>
+            <button type="button" className="btn" onClick={() => csvBInputRef.current?.click()}>
+              Load B CSV
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={!runA}
+              onClick={pinRunAToB}
+              title="Snapshot current Run A as Baseline Run B for comparison"
+            >
+              Pin A to B
+            </button>
+
+            {runB && (
+              <>
+                <button
+                  type="button"
+                  className={`btn ${showComparePanel ? 'btn-amber' : ''}`}
+                  onClick={() => setShowComparePanel(!showComparePanel)}
+                >
+                  A/B Metrics
+                </button>
+                <button type="button" className="btn" onClick={clearRunB}>
+                  Clear B
+                </button>
+              </>
+            )}
           </>
         )}
       </div>

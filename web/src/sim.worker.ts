@@ -1,4 +1,11 @@
-import { mockDefaultConfig, mockRun } from './mockEngine';
+import {
+  mockDefaultConfig,
+  mockDefaultProjectileConfig,
+  mockObstaclesList,
+  mockRun,
+  mockRunProjectile,
+  mockTerrainGrid,
+} from './mockEngine';
 
 interface WasmBindings {
   __missing?: boolean;
@@ -6,13 +13,19 @@ interface WasmBindings {
   default_config?: () => string;
   run?: (configJson: string) => string;
   terrain_grid?: (configJson: string, n: number) => string;
+  obstacles_list?: (configJson: string) => string;
+  default_projectile_config?: () => string;
+  run_projectile?: (configJson: string, projectileJson: string) => string;
 }
 
 type WorkerRequest =
   | { id: number; type: 'init' }
   | { id: number; type: 'default_config' }
   | { id: number; type: 'run'; configJson: string }
-  | { id: number; type: 'terrain'; configJson: string; n: number };
+  | { id: number; type: 'terrain'; configJson: string; n: number }
+  | { id: number; type: 'obstacles'; configJson: string }
+  | { id: number; type: 'default_projectile_config' }
+  | { id: number; type: 'run_projectile'; configJson: string; projectileJson: string };
 
 type WorkerResponse =
   | { id: number; ok: true; mode: 'wasm' | 'mock'; payload: string }
@@ -23,6 +36,9 @@ let wasmApi: {
   default_config: () => string;
   run: (cfg: string) => string;
   terrain_grid?: (cfg: string, n: number) => string;
+  obstacles_list?: (cfg: string) => string;
+  default_projectile_config?: () => string;
+  run_projectile?: (cfg: string, proj: string) => string;
 } | null = null;
 let initPromise: Promise<'wasm' | 'mock'> | null = null;
 
@@ -44,7 +60,11 @@ async function ensureInitialized(): Promise<'wasm' | 'mock'> {
         wasmApi = {
           default_config: mod.default_config,
           run: mod.run,
-          terrain_grid: mod.terrain_grid,
+          terrain_grid: typeof mod.terrain_grid === 'function' ? mod.terrain_grid : undefined,
+          obstacles_list: typeof mod.obstacles_list === 'function' ? mod.obstacles_list : undefined,
+          default_projectile_config:
+            typeof mod.default_projectile_config === 'function' ? mod.default_projectile_config : undefined,
+          run_projectile: typeof mod.run_projectile === 'function' ? mod.run_projectile : undefined,
         };
         engineMode = 'wasm';
         return engineMode;
@@ -79,10 +99,36 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     }
 
     if (req.type === 'terrain') {
-      // Flat ground (empty grid) when running on the mock engine.
       const payload = wasmApi?.terrain_grid
         ? wasmApi.terrain_grid(req.configJson, req.n)
-        : JSON.stringify({ size_m: 0, n: 0, heights: [] });
+        : mockTerrainGrid(req.configJson, req.n);
+      const resp: WorkerResponse = { id: req.id, ok: true, mode, payload };
+      self.postMessage(resp);
+      return;
+    }
+
+    if (req.type === 'obstacles') {
+      const payload = wasmApi?.obstacles_list
+        ? wasmApi.obstacles_list(req.configJson)
+        : mockObstaclesList(req.configJson);
+      const resp: WorkerResponse = { id: req.id, ok: true, mode, payload };
+      self.postMessage(resp);
+      return;
+    }
+
+    if (req.type === 'default_projectile_config') {
+      const payload = wasmApi?.default_projectile_config
+        ? wasmApi.default_projectile_config()
+        : mockDefaultProjectileConfig();
+      const resp: WorkerResponse = { id: req.id, ok: true, mode, payload };
+      self.postMessage(resp);
+      return;
+    }
+
+    if (req.type === 'run_projectile') {
+      const payload = wasmApi?.run_projectile
+        ? wasmApi.run_projectile(req.configJson, req.projectileJson)
+        : mockRunProjectile(req.configJson, req.projectileJson);
       const resp: WorkerResponse = { id: req.id, ok: true, mode, payload };
       self.postMessage(resp);
       return;
