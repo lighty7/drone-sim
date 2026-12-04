@@ -415,3 +415,13 @@ fn dense_forest_around_start_over_and_around_fallback() {
         assert!(!r.crashed && r.delivered, "{av}: {r:?}");
     }
 }
+
+#[test]
+fn over_descends_to_dropoff_next_to_tall_box() {
+    let mut cfg = flat_world();
+    cfg.mission.avoidance = "over".to_string();
+    // Tall box ~4 m before the drop-off (400, 300) on the approach side.
+    cfg.world.obstacles.push(Obstacle { kind: "box".into(), x: 396.8, y: 297.6, half_x: 1.0, half_y: 1.0, height: 40.0, ..Default::default() });
+    let r = run_simulation(&cfg).unwrap().summary;
+    assert!(!r.crashed && r.delivered, "{r:?}");
+}
